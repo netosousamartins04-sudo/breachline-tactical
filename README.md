@@ -27,4 +27,6 @@ Configure o Android SDK e os templates de exportação do Godot 4.4.1, abra o pr
 
 ## Estado do protótipo
 
-Inclui movimentação em primeira pessoa, munição limitada, recarga, saúde, cenário original com cobertura, oponentes que perseguem e atacam, e uma condição simples de conclusão. IA com navegação avançada, cooperação, mais missões e otimização para vários aparelhos ainda são trabalho futuro.
+Inclui movimento em primeira pessoa, corrida, agachamento, lanterna, munição limitada e reserva, recarga, saúde, um edifício com várias salas e corredores, cobertura física, oito ameaças com patrulha e combate, três civis a proteger e condição de conclusão por zona segura.
+
+Controles no computador: **WASD** mover, **Shift** correr, **C** agachar, mouse mirar, clique disparar, **R** recarregar e **F** lanterna.

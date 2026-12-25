@@ -2,10 +2,14 @@ extends Node3D
 
 const PlayerScript = preload("res://scripts/player.gd")
 const OpponentScript = preload("res://scripts/opponent.gd")
+const CivilianScript = preload("res://scripts/civilian.gd")
 
 var player: CharacterBody3D
 var opponents: Array[CharacterBody3D] = []
+var civilians: Array[CharacterBody3D] = []
 var status_label: Label
+var objective_label: Label
+var crosshair: Control
 var finished := false
 
 
@@ -14,12 +18,14 @@ func _ready() -> void:
 	_build_map()
 	_spawn_player()
 	_spawn_opponents()
+	_spawn_civilians()
 	_build_hud()
 
 
 func _process(_delta: float) -> void:
 	if finished or player == null:
 		return
+	crosshair.queue_redraw()
 	var remaining := 0
 	for opponent in opponents:
 		if is_instance_valid(opponent) and not opponent.is_disabled:
@@ -27,12 +33,19 @@ func _process(_delta: float) -> void:
 	if player.health <= 0:
 		finished = true
 		status_label.text = "MISSÃO ENCERRADA  |  Recarregue para tentar de novo"
-	elif remaining == 0:
+	var rescued := 0
+	for civilian in civilians:
+		if is_instance_valid(civilian) and civilian.rescued:
+			rescued += 1
+	if remaining == 0 and rescued == civilians.size():
 		finished = true
 		status_label.text = "ÁREA SEGURA  |  Missão concluída"
 	else:
-		status_label.text = "VITALIDADE  %d     MUNIÇÃO  %d / %d     OPONENTES  %d" % [
-			player.health, player.ammo, player.MAX_AMMO, remaining
+		status_label.text = "VITALIDADE  %d  |  MUNIÇÃO  %d / %d  |  RESERVA  %d" % [
+			player.health, player.ammo, player.MAX_AMMO, player.reserve_ammo
+		]
+		objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS PROTEGIDOS %d / %d" % [
+			remaining, rescued, civilians.size()
 		]
 
 
@@ -54,21 +67,63 @@ func _build_environment() -> void:
 
 
 func _build_map() -> void:
-	_add_box("Training floor", Vector3(0, -0.25, 0), Vector3(28, 0.5, 28), Color(0.18, 0.22, 0.23))
+	_add_box("Facility floor", Vector3(0, -0.25, 0), Vector3(48, 0.5, 36), Color(0.16, 0.19, 0.18))
 	var wall := Color(0.31, 0.36, 0.37)
-	for z in [-14.0, 14.0]:
-		_add_box("Outer wall", Vector3(0, 1.5, z), Vector3(28, 3, 0.5), wall)
-	for x in [-14.0, 14.0]:
-		_add_box("Outer wall", Vector3(x, 1.5, 0), Vector3(0.5, 3, 28), wall)
+	for z in [-18.0, 18.0]:
+		_add_box("Outer wall", Vector3(0, 1.5, z), Vector3(48, 3, 0.5), wall)
+	for x in [-24.0, 24.0]:
+		_add_box("Outer wall", Vector3(x, 1.5, 0), Vector3(0.5, 3, 36), wall)
 
 	var cover := Color(0.38, 0.34, 0.27)
-	_add_box("Concrete cover", Vector3(-3.5, 0.65, -2.5), Vector3(3.2, 1.3, 0.7), cover)
-	_add_box("Concrete cover", Vector3(3.5, 0.65, 1.5), Vector3(3.2, 1.3, 0.7), cover)
-	_add_box("Training partition", Vector3(0, 1.4, -7), Vector3(0.5, 2.8, 7), wall)
-	_add_box("Training partition", Vector3(-7, 1.4, 3), Vector3(6, 2.8, 0.5), wall)
-	_add_box("Training partition", Vector3(7, 1.4, -1), Vector3(6, 2.8, 0.5), wall)
-	_add_box("Supply crate", Vector3(-8, 0.7, -5), Vector3(1.4, 1.4, 1.4), Color(0.25, 0.32, 0.27))
-	_add_box("Supply crate", Vector3(8, 0.7, 6), Vector3(1.4, 1.4, 1.4), Color(0.25, 0.32, 0.27))
+	# Central hall and room partitions.
+	_add_box("West partition", Vector3(-12, 1.5, 4), Vector3(0.5, 3, 28), wall)
+	_add_box("East partition", Vector3(12, 1.5, -4), Vector3(0.5, 3, 28), wall)
+	_add_box("North partition", Vector3(0, 1.5, -5), Vector3(24.5, 3, 0.5), wall)
+	_add_box("South partition", Vector3(-18, 1.5, 8), Vector3(12, 3, 0.5), wall)
+	_add_box("South partition", Vector3(18, 1.5, 8), Vector3(12, 3, 0.5), wall)
+	_add_box("Office wall", Vector3(-6, 1.5, 12), Vector3(12, 3, 0.5), wall)
+	_add_box("Office wall", Vector3(6, 1.5, 12), Vector3(12, 3, 0.5), wall)
+
+	_add_room_sign("RECEPÇÃO", Vector3(-18, 2.9, 17), 0)
+	_add_room_sign("CORREDOR", Vector3(0, 2.9, 1), 0)
+	_add_room_sign("ESCRITÓRIOS", Vector3(18, 2.9, -11), 0)
+
+	for position in [
+		Vector3(-18, 0.7, 12), Vector3(-15, 0.7, 12),
+		Vector3(-8, 0.7, 5), Vector3(8, 0.7, 5),
+		Vector3(17, 0.7, 1), Vector3(20, 0.7, -5),
+		Vector3(-6, 0.7, -9), Vector3(6, 0.7, -13),
+	]:
+		_add_box("Cover", position, Vector3(2.4, 1.4, 0.7), cover)
+	for position in [
+		Vector3(-20, 0.7, -9), Vector3(-18, 0.7, -9),
+		Vector3(20, 0.7, 12), Vector3(18, 0.7, 12),
+		Vector3(-4, 0.7, 14), Vector3(4, 0.7, 14),
+	]:
+		_add_box("Supply crate", position, Vector3(1.4, 1.4, 1.4), Color(0.25, 0.32, 0.27))
+
+	_add_lamp(Vector3(-20, 2.8, 14), Color(0.88, 0.82, 0.58))
+	_add_lamp(Vector3(0, 2.8, 10), Color(0.88, 0.82, 0.58))
+	_add_lamp(Vector3(20, 2.8, -12), Color(0.88, 0.82, 0.58))
+
+
+func _add_room_sign(text: String, position: Vector3, rotation_y: float) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.position = position
+	label.rotation_degrees.y = rotation_y
+	label.modulate = Color(0.68, 0.82, 0.74)
+	label.font_size = 26
+	add_child(label)
+
+
+func _add_lamp(position: Vector3, color: Color) -> void:
+	var light := OmniLight3D.new()
+	light.position = position
+	light.light_color = color
+	light.light_energy = 1.2
+	light.omni_range = 8
+	add_child(light)
 
 
 func _add_box(label: String, position: Vector3, size: Vector3, color: Color) -> void:
@@ -97,18 +152,35 @@ func _spawn_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PlayerScript)
-	player.position = Vector3(0, 1, 10)
+	player.position = Vector3(0, 1, 15)
 	add_child(player)
 	player.add_to_group("player")
 
 
 func _spawn_opponents() -> void:
-	for spawn_position in [Vector3(-8, 1, -9), Vector3(8, 1, -9), Vector3(0, 1, -3)]:
+	for spawn_position in [
+		Vector3(-18, 1, 13), Vector3(-8, 1, 10),
+		Vector3(8, 1, 4), Vector3(18, 1, -7),
+		Vector3(-17, 1, -12), Vector3(4, 1, -14),
+		Vector3(17, 1, 14), Vector3(-4, 1, -4),
+	]:
 		var opponent := CharacterBody3D.new()
 		opponent.set_script(OpponentScript)
 		opponent.position = spawn_position
 		add_child(opponent)
 		opponents.append(opponent)
+
+
+func _spawn_civilians() -> void:
+	for spawn_position in [
+		Vector3(-20, 1, 16), Vector3(20, 1, -12),
+		Vector3(-6, 1, 15),
+	]:
+		var civilian := CharacterBody3D.new()
+		civilian.set_script(CivilianScript)
+		civilian.position = spawn_position
+		add_child(civilian)
+		civilians.append(civilian)
 
 
 func _build_hud() -> void:
@@ -122,12 +194,34 @@ func _build_hud() -> void:
 	status_label.add_theme_color_override("font_color", Color(0.86, 0.93, 0.91))
 	layer.add_child(status_label)
 
+	objective_label = Label.new()
+	objective_label.position = Vector2(20, 54)
+	objective_label.size = Vector2(900, 36)
+	objective_label.add_theme_font_size_override("font_size", 15)
+	objective_label.add_theme_color_override("font_color", Color(0.71, 0.84, 0.76))
+	layer.add_child(objective_label)
+
+	crosshair = Control.new()
+	crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	crosshair.position = Vector2(-10, -10)
+	crosshair.custom_minimum_size = Vector2(20, 20)
+	crosshair.draw.connect(func():
+		crosshair.draw_line(Vector2(10, 2), Vector2(10, 7), Color(0.83, 0.95, 0.88), 1)
+		crosshair.draw_line(Vector2(10, 13), Vector2(10, 18), Color(0.83, 0.95, 0.88), 1)
+		crosshair.draw_line(Vector2(2, 10), Vector2(7, 10), Color(0.83, 0.95, 0.88), 1)
+		crosshair.draw_line(Vector2(13, 10), Vector2(18, 10), Color(0.83, 0.95, 0.88), 1)
+	)
+	layer.add_child(crosshair)
+
 	_add_action_button(layer, "W", "move_forward", Vector2(78, -198), false)
 	_add_action_button(layer, "A", "move_left", Vector2(16, -136), false)
 	_add_action_button(layer, "S", "move_back", Vector2(78, -136), false)
 	_add_action_button(layer, "D", "move_right", Vector2(140, -136), false)
 	_add_action_button(layer, "FIRE", "fire", Vector2(-124, -92), true)
 	_add_action_button(layer, "R", "reload", Vector2(-72, -166), true)
+	_add_action_button(layer, "SPR", "sprint", Vector2(202, -136), false)
+	_add_action_button(layer, "C", "crouch", Vector2(264, -136), false)
+	_add_action_button(layer, "L", "flashlight", Vector2(-72, -228), true)
 
 
 func _add_action_button(layer: CanvasLayer, label: String, action: String, offset: Vector2, right_side: bool) -> void:
