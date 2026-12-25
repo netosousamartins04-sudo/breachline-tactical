@@ -1,2 +1,28 @@
-# breachline-tactical
-Protótipo original de jogo tático 3D para Android feito em Godot 4
+# Breachline: Tactical
+
+Um protótipo original de ação tática em 3D, feito em Godot 4 e pensado para Android. O projeto começa com uma missão curta em um cenário de treino, controles touch, disparo, recarga e oponentes com IA simples.
+
+> Este é um projeto independente. Não usa código, mapas, personagens ou outros assets de *Ready or Not*.
+
+## Jogar
+
+- **Página do projeto:** https://netosousamartins04-sudo.github.io/breachline-tactical/
+- **APK mais recente:** [Baixar para Android](https://github.com/netosousamartins04-sudo/breachline-tactical/releases/download/mobile-latest/Breachline.apk)
+
+O APK é publicado automaticamente quando o workflow Android termina com sucesso. Se o link ainda não estiver disponível, confira a aba **Actions**.
+
+## Executar no computador
+
+1. Instale Godot 4.4.1 ou compatível.
+2. Importe `project.godot` no Godot e execute a cena principal.
+3. No computador, use **WASD** para mover, mouse para mirar, botão esquerdo para disparar e **R** para recarregar.
+
+No Android, use os controles na tela; arraste o lado direito para mirar.
+
+## Exportar para Android
+
+Configure o Android SDK e os templates de exportação do Godot 4.4.1, abra o preset **Android** e exporte para `build/Breachline.apk`. O workflow `.github/workflows/android.yml` automatiza esse processo e publica o APK em Releases.
+
+## Estado do protótipo
+
+Inclui movimentação em primeira pessoa, munição limitada, recarga, saúde, cenário original com cobertura, oponentes que perseguem e atacam, e uma condição simples de conclusão. IA com navegação avançada, cooperação, mais missões e otimização para vários aparelhos ainda são trabalho futuro.
