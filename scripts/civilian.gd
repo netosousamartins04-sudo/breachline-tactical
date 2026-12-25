@@ -1,12 +1,9 @@
 extends CharacterBody3D
 
-const GRAVITY := 18.0
-
 var rescued := false
-var player: CharacterBody3D
+var injured := false
 var material: StandardMaterial3D
 var label: Label3D
-var player_near_check := 0.0
 
 
 func _ready() -> void:
@@ -35,19 +32,23 @@ func _ready() -> void:
 	label.modulate = Color(0.92, 0.86, 0.55)
 	label.font_size = 22
 	add_child(label)
-	player = get_tree().get_first_node_in_group("player") as CharacterBody3D
+
+func rescue() -> void:
+	if rescued or injured:
+		return
+	rescued = true
+	remove_from_group("civilians")
+	label.text = "PROTEGIDO"
+	label.modulate = Color(0.48, 0.86, 0.62)
+	material.albedo_color = Color(0.35, 0.66, 0.48)
 
 
-func _physics_process(delta: float) -> void:
-	if rescued or not is_instance_valid(player):
-		return
-	player_near_check -= delta
-	if player_near_check > 0:
-		return
-	player_near_check = 0.25
-	if global_position.distance_to(player.global_position) < 1.8:
-		rescued = true
-		remove_from_group("civilians")
-		label.text = "PROTEGIDO"
-		label.modulate = Color(0.48, 0.86, 0.62)
-		material.albedo_color = Color(0.35, 0.66, 0.48)
+func take_hit() -> bool:
+	if rescued or injured:
+		return false
+	injured = true
+	remove_from_group("civilians")
+	label.text = "FERIDO"
+	label.modulate = Color(1.0, 0.25, 0.2)
+	material.albedo_color = Color(0.55, 0.18, 0.17)
+	return true

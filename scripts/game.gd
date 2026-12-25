@@ -9,12 +9,19 @@ var opponents: Array[CharacterBody3D] = []
 var civilians: Array[CharacterBody3D] = []
 var status_label: Label
 var objective_label: Label
+var instruction_label: Label
 var crosshair: Control
+var restart_button: Button
+var pause_label: Label
+var paused := false
 var finished := false
+var navigation_grid := AStarGrid2D.new()
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_environment()
+	_build_navigation()
 	_build_map()
 	_spawn_player()
 	_spawn_opponents()
@@ -23,30 +30,80 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if finished or player == null:
+	if player == null:
+		return
+	if Input.is_action_just_pressed("pause") and not finished:
+		_toggle_pause()
+	if paused:
+		return
+	if finished:
+		if Input.is_action_just_pressed("restart"):
+			get_tree().reload_current_scene()
 		return
 	crosshair.queue_redraw()
 	var remaining := 0
+	var restrained := 0
+	var neutralized := 0
 	for opponent in opponents:
-		if is_instance_valid(opponent) and not opponent.is_disabled:
+		if is_instance_valid(opponent) and not opponent.is_disabled and not opponent.is_restrained:
 			remaining += 1
+		elif is_instance_valid(opponent) and opponent.is_restrained:
+			restrained += 1
+		elif is_instance_valid(opponent):
+			neutralized += 1
 	if player.health <= 0:
 		finished = true
-		status_label.text = "MISSÃO ENCERRADA  |  Recarregue para tentar de novo"
 	var rescued := 0
+	var injured := 0
 	for civilian in civilians:
-		if is_instance_valid(civilian) and civilian.rescued:
+		if is_instance_valid(civilian) and civilian.rescued and not civilian.injured:
 			rescued += 1
-	if remaining == 0 and rescued == civilians.size():
+		elif is_instance_valid(civilian) and civilian.injured:
+			injured += 1
+	if remaining == 0 and rescued + injured == civilians.size():
 		finished = true
-		status_label.text = "ÁREA SEGURA  |  Missão concluída"
-	else:
-		status_label.text = "VITALIDADE  %d  |  MUNIÇÃO  %d / %d  |  RESERVA  %d" % [
-			player.health, player.ammo, player.MAX_AMMO, player.reserve_ammo
-		]
-		objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS PROTEGIDOS %d / %d" % [
-			remaining, rescued, civilians.size()
-		]
+	if finished:
+		_show_results(rescued, injured, restrained, neutralized)
+		return
+	status_label.text = "VITALIDADE  %d  |  MUNIÇÃO  %d / %d  |  RESERVA  %d  |  PONTUAÇÃO %d" % [
+		player.health, player.ammo, player.MAX_AMMO, player.reserve_ammo, _mission_score(rescued, injured, restrained, neutralized)
+	]
+	objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS PROTEGIDOS %d / %d  |  FERIDOS %d" % [
+		remaining, rescued, civilians.size(), injured
+	]
+
+
+func _mission_score(rescued: int, injured: int, restrained: int, neutralized: int) -> int:
+	var score := 1000 + rescued * 250 + restrained * 250
+	score -= injured * 1000
+	score -= neutralized * 50
+	score -= player.rounds_fired * 3
+	score -= (player.MAX_HEALTH - player.health) * 4
+	score -= player.inappropriate_hits * 500
+	return maxi(0, score)
+
+
+func _show_results(rescued: int, injured: int, restrained: int, neutralized: int) -> void:
+	player.set_physics_process(false)
+	if not OS.has_feature("mobile"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var score := _mission_score(rescued, injured, restrained, neutralized)
+	var accuracy := 0
+	if player.rounds_fired > 0:
+		accuracy = roundi(float(player.hits) / float(player.rounds_fired) * 100.0)
+	var grade := "C"
+	if score >= 1700:
+		grade = "S"
+	elif score >= 1400:
+		grade = "A"
+	elif score >= 1100:
+		grade = "B"
+	status_label.text = "MISSÃO CONCLUÍDA" if player.health > 0 and injured == 0 else "MISSÃO ENCERRADA"
+	objective_label.text = "NOTA %s  |  PONTOS %d  |  PRECISÃO %d%%  |  ALGEMADOS %d  |  CIVIS PROTEGIDOS %d/%d  |  FERIDOS %d" % [
+		grade, score, accuracy, restrained, rescued, civilians.size(), injured
+	]
+	instruction_label.text = "E: interagir / algemar  ·  Q: ordenar rendição  ·  Use a força com critério"
+	restart_button.visible = true
 
 
 func _build_environment() -> void:
@@ -76,13 +133,16 @@ func _build_map() -> void:
 
 	var cover := Color(0.38, 0.34, 0.27)
 	# Central hall and room partitions.
-	_add_box("West partition", Vector3(-12, 1.5, 4), Vector3(0.5, 3, 28), wall)
-	_add_box("East partition", Vector3(12, 1.5, -4), Vector3(0.5, 3, 28), wall)
-	_add_box("North partition", Vector3(0, 1.5, -5), Vector3(24.5, 3, 0.5), wall)
+	_add_box("West partition", Vector3(-12, 1.5, -4), Vector3(0.5, 3, 12), wall)
+	_add_box("West partition", Vector3(-12, 1.5, 12), Vector3(0.5, 3, 10), wall)
+	_add_box("East partition", Vector3(12, 1.5, -12), Vector3(0.5, 3, 10), wall)
+	_add_box("East partition", Vector3(12, 1.5, 2), Vector3(0.5, 3, 10), wall)
+	_add_box("North partition", Vector3(-8, 1.5, -5), Vector3(8, 3, 0.5), wall)
+	_add_box("North partition", Vector3(7, 1.5, -5), Vector3(10, 3, 0.5), wall)
 	_add_box("South partition", Vector3(-18, 1.5, 8), Vector3(12, 3, 0.5), wall)
 	_add_box("South partition", Vector3(18, 1.5, 8), Vector3(12, 3, 0.5), wall)
-	_add_box("Office wall", Vector3(-6, 1.5, 12), Vector3(12, 3, 0.5), wall)
-	_add_box("Office wall", Vector3(6, 1.5, 12), Vector3(12, 3, 0.5), wall)
+	_add_box("Office wall", Vector3(-7, 1.5, 12), Vector3(10, 3, 0.5), wall)
+	_add_box("Office wall", Vector3(7, 1.5, 12), Vector3(10, 3, 0.5), wall)
 
 	_add_room_sign("RECEPÇÃO", Vector3(-18, 2.9, 17), 0)
 	_add_room_sign("CORREDOR", Vector3(0, 2.9, 1), 0)
@@ -105,6 +165,51 @@ func _build_map() -> void:
 	_add_lamp(Vector3(-20, 2.8, 14), Color(0.88, 0.82, 0.58))
 	_add_lamp(Vector3(0, 2.8, 10), Color(0.88, 0.82, 0.58))
 	_add_lamp(Vector3(20, 2.8, -12), Color(0.88, 0.82, 0.58))
+
+
+func _build_navigation() -> void:
+	navigation_grid.region = Rect2i(0, 0, 24, 18)
+	navigation_grid.cell_size = Vector2(2, 2)
+	navigation_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	navigation_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	navigation_grid.update()
+
+
+func _world_to_navigation_id(position: Vector3) -> Vector2i:
+	return Vector2i(
+		clampi(roundi((position.x + 23.0) / 2.0), 0, 23),
+		clampi(roundi((position.z + 17.0) / 2.0), 0, 17)
+	)
+
+
+func find_path(start: Vector3, destination: Vector3) -> Array[Vector3]:
+	var start_id := _nearest_walkable_id(_world_to_navigation_id(start))
+	var end_id := _nearest_walkable_id(_world_to_navigation_id(destination))
+	if start_id == end_id:
+		return [destination]
+	var ids: Array[Vector2i] = navigation_grid.get_id_path(start_id, end_id, true)
+	var path: Array[Vector3] = []
+	for id in ids:
+		path.append(Vector3(id.x * 2.0 - 23.0, destination.y, id.y * 2.0 - 17.0))
+	if path.is_empty():
+		path.append(destination)
+	else:
+		path[path.size() - 1] = destination
+	return path
+
+
+func _nearest_walkable_id(origin: Vector2i) -> Vector2i:
+	if not navigation_grid.is_point_solid(origin):
+		return origin
+	for radius in range(1, 7):
+		for x in range(-radius, radius + 1):
+			for y in range(-radius, radius + 1):
+				if absi(x) != radius and absi(y) != radius:
+					continue
+				var candidate := origin + Vector2i(x, y)
+				if navigation_grid.region.has_point(candidate) and not navigation_grid.is_point_solid(candidate):
+					return candidate
+	return origin
 
 
 func _add_room_sign(text: String, position: Vector3, rotation_y: float) -> void:
@@ -146,6 +251,17 @@ func _add_box(label: String, position: Vector3, size: Vector3, color: Color) -> 
 	box_shape.size = size
 	collision.shape = box_shape
 	body.add_child(collision)
+	if label != "Facility floor":
+		_mark_navigation_blocker(position, size)
+
+
+func _mark_navigation_blocker(position: Vector3, size: Vector3) -> void:
+	for x in range(24):
+		for z in range(18):
+			var center := Vector2(x * 2.0 - 23.0, z * 2.0 - 17.0)
+			if absf(center.x - position.x) <= size.x * 0.5 + 0.6 \
+			and absf(center.y - position.z) <= size.z * 0.5 + 0.6:
+				navigation_grid.set_point_solid(Vector2i(x, z), true)
 
 
 func _spawn_player() -> void:
@@ -185,6 +301,7 @@ func _spawn_civilians() -> void:
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
 
 	status_label = Label.new()
@@ -197,9 +314,29 @@ func _build_hud() -> void:
 	objective_label = Label.new()
 	objective_label.position = Vector2(20, 54)
 	objective_label.size = Vector2(900, 36)
+	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	objective_label.add_theme_font_size_override("font_size", 15)
 	objective_label.add_theme_color_override("font_color", Color(0.71, 0.84, 0.76))
 	layer.add_child(objective_label)
+
+	instruction_label = Label.new()
+	instruction_label.position = Vector2(20, 88)
+	instruction_label.size = Vector2(1050, 32)
+	instruction_label.add_theme_font_size_override("font_size", 13)
+	instruction_label.add_theme_color_override("font_color", Color(0.65, 0.73, 0.69))
+	instruction_label.text = "MIRE E PRESSIONE Q PARA ORDENAR RENDIÇÃO  ·  APROXIME-SE E PRESSIONE E PARA ALGEMAR / PROTEGER"
+	layer.add_child(instruction_label)
+
+	pause_label = Label.new()
+	pause_label.set_anchors_preset(Control.PRESET_CENTER)
+	pause_label.position = Vector2(-170, -28)
+	pause_label.size = Vector2(340, 56)
+	pause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_label.add_theme_font_size_override("font_size", 32)
+	pause_label.add_theme_color_override("font_color", Color(0.92, 0.95, 0.9))
+	pause_label.text = "PAUSADO  ·  ESC PARA VOLTAR"
+	pause_label.visible = false
+	layer.add_child(pause_label)
 
 	crosshair = Control.new()
 	crosshair.set_anchors_preset(Control.PRESET_CENTER)
@@ -222,12 +359,32 @@ func _build_hud() -> void:
 	_add_action_button(layer, "SPR", "sprint", Vector2(202, -136), false)
 	_add_action_button(layer, "C", "crouch", Vector2(264, -136), false)
 	_add_action_button(layer, "L", "flashlight", Vector2(-72, -228), true)
+	_add_action_button(layer, "Q", "command", Vector2(-188, -92), true)
+	_add_action_button(layer, "E", "interact", Vector2(-250, -92), true)
+	_add_action_button(layer, "||", "pause", Vector2(-312, -92), true)
+	_add_action_button(layer, "AIM", "aim", Vector2(-124, -166), true)
+	restart_button = Button.new()
+	restart_button.text = "NOVA MISSÃO"
+	restart_button.visible = false
+	restart_button.focus_mode = Control.FOCUS_NONE
+	restart_button.custom_minimum_size = Vector2(180, 56)
+	restart_button.anchor_left = 0.5
+	restart_button.anchor_right = 0.5
+	restart_button.anchor_top = 0.5
+	restart_button.anchor_bottom = 0.5
+	restart_button.offset_left = -90
+	restart_button.offset_right = 90
+	restart_button.offset_top = 40
+	restart_button.offset_bottom = 96
+	restart_button.pressed.connect(func(): get_tree().reload_current_scene())
+	layer.add_child(restart_button)
 
 
 func _add_action_button(layer: CanvasLayer, label: String, action: String, offset: Vector2, right_side: bool) -> void:
 	var button := Button.new()
 	button.text = label
 	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.custom_minimum_size = Vector2(56, 56)
 	button.add_theme_font_size_override("font_size", 18)
 	var style := StyleBoxFlat.new()
@@ -249,3 +406,11 @@ func _add_action_button(layer: CanvasLayer, label: String, action: String, offse
 	button.button_down.connect(func(): Input.action_press(action))
 	button.button_up.connect(func(): Input.action_release(action))
 	layer.add_child(button)
+
+
+func _toggle_pause() -> void:
+	paused = not paused
+	get_tree().paused = paused
+	pause_label.visible = paused
+	if not OS.has_feature("mobile"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED

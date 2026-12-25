@@ -8,13 +8,19 @@ enum State { PATROL, INVESTIGATE, COMBAT, SURRENDERED }
 
 var health := 4
 var is_disabled := false
+var is_restrained := false
 var attack_cooldown := 0.0
 var sight_cooldown := 0.0
-var surrender_cooldown := 0.0
 var state := State.PATROL
 var patrol_points: Array[Vector3] = []
 var patrol_index := 0
 var last_seen_position := Vector3.ZERO
+var navigation_refresh := 0.0
+var navigation_target := Vector3(INF, INF, INF)
+var navigation_path: Array[Vector3] = []
+var navigation_index := 0
+var body_mesh: MeshInstance3D
+var head_mesh_instance: MeshInstance3D
 var name_label: Label3D
 var player: CharacterBody3D
 var body_material: StandardMaterial3D
@@ -31,7 +37,7 @@ func _ready() -> void:
 
 	body_material = StandardMaterial3D.new()
 	body_material.albedo_color = Color(0.63, 0.37, 0.22)
-	var body_mesh := MeshInstance3D.new()
+	body_mesh = MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
 	mesh.radius = 0.38
 	mesh.height = 1.8
@@ -39,14 +45,14 @@ func _ready() -> void:
 	body_mesh.material_override = body_material
 	add_child(body_mesh)
 
-	var head := MeshInstance3D.new()
+	head_mesh_instance = MeshInstance3D.new()
 	var head_mesh := SphereMesh.new()
 	head_mesh.radius = 0.24
 	head_mesh.height = 0.48
-	head.mesh = head_mesh
-	head.position.y = 0.96
-	head.material_override = body_material
-	add_child(head)
+	head_mesh_instance.mesh = head_mesh
+	head_mesh_instance.position.y = 0.96
+	head_mesh_instance.material_override = body_material
+	add_child(head_mesh_instance)
 
 	name_label = Label3D.new()
 	name_label.text = "AMEAÇA"
@@ -72,7 +78,7 @@ func _physics_process(delta: float) -> void:
 
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	sight_cooldown = maxf(0.0, sight_cooldown - delta)
-	surrender_cooldown = maxf(0.0, surrender_cooldown - delta)
+	navigation_refresh = maxf(0.0, navigation_refresh - delta)
 	var offset := player.global_position - global_position
 	var distance := offset.length()
 	var can_see_player := false
@@ -91,7 +97,6 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.PATROL:
 			_patrol(delta)
-			velocity.y = velocity.y
 		State.INVESTIGATE:
 			_move_towards(last_seen_position, ALERT_SPEED)
 			if global_position.distance_to(last_seen_position) < 2.0:
@@ -122,6 +127,18 @@ func _patrol(_delta: float) -> void:
 
 
 func _move_towards(target: Vector3, speed: float) -> void:
+	var root := get_tree().current_scene
+	if root != null and root.has_method("find_path"):
+		if navigation_refresh <= 0 or navigation_target.distance_to(target) > 2.5 or navigation_index >= navigation_path.size():
+			navigation_path = root.find_path(global_position, target)
+			navigation_target = target
+			navigation_index = 0
+			navigation_refresh = 0.6
+		while navigation_index < navigation_path.size() - 1 \
+		and global_position.distance_to(navigation_path[navigation_index]) < 1.0:
+			navigation_index += 1
+		if navigation_index < navigation_path.size():
+			target = navigation_path[navigation_index]
 	var direction := target - global_position
 	direction.y = 0
 	if direction.length_squared() < 0.05:
@@ -160,17 +177,18 @@ func _combat(_delta: float, distance: float, can_see: bool) -> void:
 				player.take_damage(randi_range(5, 10))
 
 
-func take_hit() -> void:
-	if is_disabled:
-		return
+func take_hit() -> bool:
+	if is_disabled or is_restrained or state == State.SURRENDERED:
+		return false
 	health -= 1
 	state = State.COMBAT
 	last_seen_position = player.global_position
 	if health <= 0:
-		if randf() < 0.35:
+		if health <= 2 and randf() < 0.35:
 			_surrender()
 		else:
 			_disable()
+	return true
 
 
 func _disable() -> void:
@@ -179,14 +197,39 @@ func _disable() -> void:
 	body_material.albedo_color = Color(0.2, 0.55, 0.48)
 	name_label.text = "NEUTRALIZADO"
 	name_label.modulate = Color(0.45, 0.8, 0.65)
-	rotation.z = deg_to_rad(82)
+	_body_down_pose()
 
 
 func _surrender() -> void:
 	state = State.SURRENDERED
-	is_disabled = true
-	remove_from_group("opponents")
 	body_material.albedo_color = Color(0.42, 0.56, 0.72)
 	name_label.text = "RENDIDO"
 	name_label.modulate = Color(0.52, 0.72, 1.0)
 	rotation.z = deg_to_rad(82)
+
+
+func command_to_surrender() -> bool:
+	if is_disabled or is_restrained:
+		return false
+	if state == State.SURRENDERED:
+		return true
+	if health > 2:
+		return false
+	_surrender()
+	return true
+
+
+func restrain() -> bool:
+	if is_disabled or is_restrained or state != State.SURRENDERED:
+		return false
+	is_restrained = true
+	remove_from_group("opponents")
+	name_label.text = "ALGEMADO"
+	name_label.modulate = Color(0.54, 0.83, 1.0)
+	_body_down_pose()
+	return true
+
+
+func _body_down_pose() -> void:
+	body_mesh.rotation.z = deg_to_rad(78)
+	head_mesh_instance.position.y = 0.48

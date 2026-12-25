@@ -1,0 +1,51 @@
+extends SceneTree
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var mission: Variant = load("res://main.tscn").instantiate()
+	root.add_child(mission)
+	await process_frame
+
+	assert(mission.opponents.size() == 8)
+	assert(mission.civilians.size() == 3)
+	var route: Array[Vector3] = mission.find_path(Vector3(0, 1, 15), Vector3(0, 1, -14))
+	assert(route.size() > 2)
+	for waypoint in route:
+		assert(not mission.navigation_grid.is_point_solid(mission._world_to_navigation_id(waypoint)))
+
+	var player = mission.player
+	var opponent = mission.opponents[0]
+	opponent.health = 2
+	assert(opponent.command_to_surrender())
+	assert(not opponent.is_disabled)
+	assert(opponent.restrain())
+	assert(opponent.is_restrained)
+
+	var civilian = mission.civilians[0]
+	civilian.rescue()
+	assert(civilian.rescued)
+	assert(not civilian.injured)
+
+	player.take_damage(10)
+	assert(player.health == 90)
+	assert(player.damage_flash > 0)
+	assert(mission._mission_score(1, 0, 1, 0) > mission._mission_score(0, 1, 0, 1))
+	mission._toggle_pause()
+	assert(mission.paused)
+	mission._toggle_pause()
+	assert(not mission.paused)
+
+	for other in mission.opponents:
+		if other != opponent:
+			other.is_disabled = true
+	for person in mission.civilians:
+		person.rescue()
+	mission._process(0.016)
+	assert(mission.finished)
+	assert(mission.restart_button.visible)
+
+	quit(0)
