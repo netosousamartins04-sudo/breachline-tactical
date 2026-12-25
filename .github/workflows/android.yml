@@ -46,6 +46,15 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
+      - name: Create temporary Android debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 10000 \
+            -keyalg RSA -keysize 2048
+          sed -i "s|keystore/debug=\"\"|keystore/debug=\"$HOME/.android/debug.keystore\"|" export_presets.cfg
+
       - name: Import project and export APK
         run: |
           GODOT=/tmp/godot/Godot_v4.4.1-stable_linux.x86_64
