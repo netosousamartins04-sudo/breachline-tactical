@@ -11,6 +11,8 @@ Um protótipo original de ação tática em 3D, feito em Godot 4 e pensado para 
 
 O APK é publicado automaticamente quando o workflow Android termina com sucesso. Se o link ainda não estiver disponível, confira a aba **Actions**.
 
+Para ativar a página na primeira vez, abra **Settings → Pages → Build and deployment** e selecione **GitHub Actions** como origem. O workflow da página já está no repositório; a permissão desta sessão não permite alterar essa configuração.
+
 ## Executar no computador
 
 1. Instale Godot 4.4.1 ou compatível.

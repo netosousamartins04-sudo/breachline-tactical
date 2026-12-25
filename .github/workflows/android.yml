@@ -46,13 +46,20 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: breachline-android-debug-keystore-v1
+
       - name: Create temporary Android debug keystore
         run: |
           mkdir -p "$HOME/.android"
-          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" \
-            -storepass android -alias androiddebugkey -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" -validity 10000 \
-            -keyalg RSA -keysize 2048
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" -validity 10000 \
+              -keyalg RSA -keysize 2048
+          fi
           sed -i "s|keystore/debug=\"\"|keystore/debug=\"$HOME/.android/debug.keystore\"|" export_presets.cfg
 
       - name: Import project and export APK
