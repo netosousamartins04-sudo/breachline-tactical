@@ -1,17 +1,22 @@
 extends CharacterBody3D
 
-const MAX_AMMO := 30
 const WALK_SPEED := 4.2
 const SPRINT_SPEED := 7.0
 const CROUCH_SPEED := 2.2
 const GRAVITY := 18.0
-const FIRE_INTERVAL := 0.11
 const MAX_HEALTH := 100
-const MAX_RESERVE := 180
+const RIFLE_MAGAZINE := 30
+const PISTOL_MAGAZINE := 15
+const MAX_FLASHBANGS := 2
+const FlashDeviceScript = preload("res://scripts/flash_device.gd")
 
 var health := MAX_HEALTH
-var ammo := MAX_AMMO
-var reserve_ammo := MAX_RESERVE
+var rifle_ammo := RIFLE_MAGAZINE
+var rifle_reserve := 180
+var pistol_ammo := PISTOL_MAGAZINE
+var pistol_reserve := 45
+var weapon_index := 0
+var flashbangs := MAX_FLASHBANGS
 var fire_timer := 0.0
 var reload_timer := 0.0
 var is_crouching := false
@@ -27,6 +32,34 @@ var damage_overlay: ColorRect
 var rounds_fired := 0
 var hits := 0
 var inappropriate_hits := 0
+var rifle_model: Node3D
+var pistol_model: Node3D
+
+var ammo: int:
+	get:
+		return rifle_ammo if weapon_index == 0 else pistol_ammo
+	set(value):
+		if weapon_index == 0:
+			rifle_ammo = value
+		else:
+			pistol_ammo = value
+
+var reserve_ammo: int:
+	get:
+		return rifle_reserve if weapon_index == 0 else pistol_reserve
+	set(value):
+		if weapon_index == 0:
+			rifle_reserve = value
+		else:
+			pistol_reserve = value
+
+var max_ammo: int:
+	get:
+		return RIFLE_MAGAZINE if weapon_index == 0 else PISTOL_MAGAZINE
+
+var weapon_name: String:
+	get:
+		return "CARABINA" if weapon_index == 0 else "PISTOLA"
 
 
 func _ready() -> void:
@@ -41,6 +74,10 @@ func _ready() -> void:
 	camera.position = Vector3(0, 0.62, 0)
 	camera.current = true
 	add_child(camera)
+	rifle_model = _build_weapon_model(true)
+	pistol_model = _build_weapon_model(false)
+	rifle_model.visible = true
+	pistol_model.visible = false
 
 	var feedback_layer := CanvasLayer.new()
 	feedback_layer.layer = 1
@@ -98,7 +135,15 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0
 	move_and_slide()
 
-	if Input.is_action_just_pressed("reload") and ammo < MAX_AMMO and reload_timer <= 0:
+	if Input.is_action_just_pressed("weapon_rifle"):
+		_switch_weapon(0)
+	if Input.is_action_just_pressed("weapon_pistol"):
+		_switch_weapon(1)
+	if Input.is_action_just_pressed("weapon_next"):
+		_switch_weapon(1 - weapon_index)
+	if Input.is_action_just_pressed("flashbang"):
+		_throw_flashbang()
+	if Input.is_action_just_pressed("reload") and ammo < max_ammo and reload_timer <= 0:
 		_reload()
 	if Input.is_action_just_pressed("flashlight"):
 		flashlight_enabled = not flashlight_enabled
@@ -109,6 +154,46 @@ func _physics_process(delta: float) -> void:
 		_command()
 	if Input.is_action_pressed("fire") and fire_timer <= 0 and reload_timer <= 0:
 		_fire()
+
+
+func _build_weapon_model(is_rifle: bool) -> Node3D:
+	var model := Node3D.new()
+	model.position = Vector3(0.34, -0.27, -0.58) if is_rifle else Vector3(0.35, -0.31, -0.5)
+	model.rotation_degrees = Vector3(-2, 4, 0)
+	camera.add_child(model)
+	var finish := StandardMaterial3D.new()
+	finish.albedo_color = Color(0.11, 0.15, 0.14) if is_rifle else Color(0.16, 0.19, 0.18)
+	var accent := StandardMaterial3D.new()
+	accent.albedo_color = Color(0.34, 0.39, 0.31)
+	if is_rifle:
+		_add_weapon_part(model, Vector3(0.18, 0.19, 0.7), Vector3(0, 0, -0.08), finish)
+		_add_weapon_part(model, Vector3(0.07, 0.07, 0.48), Vector3(0, 0.04, -0.62), accent)
+		_add_weapon_part(model, Vector3(0.12, 0.25, 0.16), Vector3(0, -0.19, 0.04), finish)
+		_add_weapon_part(model, Vector3(0.19, 0.16, 0.24), Vector3(0, 0.02, 0.37), finish)
+	else:
+		_add_weapon_part(model, Vector3(0.14, 0.18, 0.4), Vector3(0, 0, -0.1), finish)
+		_add_weapon_part(model, Vector3(0.14, 0.07, 0.35), Vector3(0, 0.11, -0.12), accent)
+		_add_weapon_part(model, Vector3(0.12, 0.22, 0.14), Vector3(0, -0.16, 0.04), finish)
+	return model
+
+
+func _add_weapon_part(parent: Node3D, size: Vector3, position: Vector3, material: Material) -> void:
+	var part := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	part.mesh = mesh
+	part.position = position
+	part.material_override = material
+	parent.add_child(part)
+
+
+func _switch_weapon(index: int) -> void:
+	if reload_timer > 0 or index == weapon_index:
+		return
+	weapon_index = index
+	rifle_model.visible = weapon_index == 0
+	pistol_model.visible = weapon_index == 1
+	is_aiming = false
 
 
 func _input(event: InputEvent) -> void:
@@ -129,18 +214,18 @@ func _look(relative: Vector2) -> void:
 
 
 func _fire() -> void:
-	fire_timer = FIRE_INTERVAL
+	fire_timer = 0.105 if weapon_index == 0 else 0.22
 	if ammo <= 0:
 		if reload_timer <= 0:
 			_reload()
 		return
 	ammo -= 1
 	rounds_fired += 1
-	recoil = -0.009 if is_aiming else -0.022
+	recoil = -0.007 if is_aiming else (-0.018 if weapon_index == 0 else -0.03)
 	muzzle_flash.light_energy = 8
 	get_tree().create_timer(0.035).timeout.connect(func(): muzzle_flash.light_energy = 0)
 	var start := camera.global_position
-	var spread := 0.002 if is_aiming else 0.009
+	var spread := (0.0018 if weapon_index == 0 else 0.0025) if is_aiming else (0.008 if weapon_index == 0 else 0.012)
 	if velocity.length() > WALK_SPEED:
 		spread *= 2.0
 	elif is_crouching:
@@ -179,6 +264,18 @@ func _command() -> void:
 		target.command_to_surrender()
 
 
+func _throw_flashbang() -> void:
+	if flashbangs <= 0:
+		return
+	flashbangs -= 1
+	var device := RigidBody3D.new()
+	device.set_script(FlashDeviceScript)
+	device.position = camera.global_position + (-camera.global_transform.basis.z * 0.65)
+	device.linear_velocity = -camera.global_transform.basis.z * 8.0 + Vector3.UP * 3.5
+	get_tree().current_scene.add_child(device)
+	device.add_collision_exception_with(self)
+
+
 func _get_look_target(max_distance: float) -> Node:
 	var start := camera.global_position
 	var finish := start + (-camera.global_transform.basis.z * max_distance)
@@ -191,7 +288,7 @@ func _get_look_target(max_distance: float) -> Node:
 
 
 func _reload() -> void:
-	if ammo >= MAX_AMMO or reserve_ammo <= 0:
+	if ammo >= max_ammo or reserve_ammo <= 0:
 		return
 	reload_timer = 1.8
 	get_tree().create_timer(1.8).timeout.connect(_finish_reload)
@@ -200,7 +297,7 @@ func _reload() -> void:
 func _finish_reload() -> void:
 	if reload_timer > 0.1:
 		return
-	var needed := MAX_AMMO - ammo
+	var needed := max_ammo - ammo
 	var transferred := mini(needed, reserve_ammo)
 	ammo += transferred
 	reserve_ammo -= transferred

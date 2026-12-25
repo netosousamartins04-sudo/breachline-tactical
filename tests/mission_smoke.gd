@@ -8,6 +8,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var mission: Variant = load("res://main.tscn").instantiate()
 	root.add_child(mission)
+	current_scene = mission
 	await process_frame
 
 	assert(mission.opponents.size() == 8)
@@ -18,12 +19,27 @@ func _run() -> void:
 		assert(not mission.navigation_grid.is_point_solid(mission._world_to_navigation_id(waypoint)))
 
 	var player = mission.player
+	assert(player.ammo == 30)
+	player.rifle_ammo = 21
+	player.pistol_ammo = 8
+	player._switch_weapon(1)
+	assert(player.ammo == 8)
+	player._switch_weapon(0)
+	assert(player.ammo == 21)
+	assert(player.flashbangs == 2)
+	player._throw_flashbang()
+	assert(player.flashbangs == 1)
+
 	var opponent = mission.opponents[0]
 	opponent.health = 2
 	assert(opponent.command_to_surrender())
 	assert(not opponent.is_disabled)
 	assert(opponent.restrain())
 	assert(opponent.is_restrained)
+	var flashed_opponent = mission.opponents[1]
+	flashed_opponent.apply_flash(2.0)
+	assert(flashed_opponent.stun_timer == 2.0)
+	assert(flashed_opponent.state == flashed_opponent.State.INVESTIGATE)
 
 	var civilian = mission.civilians[0]
 	civilian.rescue()

@@ -19,6 +19,7 @@ var navigation_refresh := 0.0
 var navigation_target := Vector3(INF, INF, INF)
 var navigation_path: Array[Vector3] = []
 var navigation_index := 0
+var stun_timer := 0.0
 var body_mesh: MeshInstance3D
 var head_mesh_instance: MeshInstance3D
 var name_label: Label3D
@@ -79,6 +80,16 @@ func _physics_process(delta: float) -> void:
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	sight_cooldown = maxf(0.0, sight_cooldown - delta)
 	navigation_refresh = maxf(0.0, navigation_refresh - delta)
+	if stun_timer > 0:
+		stun_timer = maxf(0.0, stun_timer - delta)
+		velocity.x = 0
+		velocity.z = 0
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		else:
+			velocity.y = 0
+		move_and_slide()
+		return
 	var offset := player.global_position - global_position
 	var distance := offset.length()
 	var can_see_player := false
@@ -205,7 +216,7 @@ func _surrender() -> void:
 	body_material.albedo_color = Color(0.42, 0.56, 0.72)
 	name_label.text = "RENDIDO"
 	name_label.modulate = Color(0.52, 0.72, 1.0)
-	rotation.z = deg_to_rad(82)
+	_body_down_pose()
 
 
 func command_to_surrender() -> bool:
@@ -217,6 +228,14 @@ func command_to_surrender() -> bool:
 		return false
 	_surrender()
 	return true
+
+
+func apply_flash(duration: float) -> void:
+	if is_disabled or is_restrained or state == State.SURRENDERED:
+		return
+	stun_timer = maxf(stun_timer, duration)
+	state = State.INVESTIGATE
+	last_seen_position = player.global_position
 
 
 func restrain() -> bool:

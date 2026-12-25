@@ -65,8 +65,8 @@ func _process(_delta: float) -> void:
 	if finished:
 		_show_results(rescued, injured, restrained, neutralized)
 		return
-	status_label.text = "VITALIDADE  %d  |  MUNIÇÃO  %d / %d  |  RESERVA  %d  |  PONTUAÇÃO %d" % [
-		player.health, player.ammo, player.MAX_AMMO, player.reserve_ammo, _mission_score(rescued, injured, restrained, neutralized)
+	status_label.text = "VITALIDADE %d  |  %s %d/%d  |  RESERVA %d  |  FLASH %d  |  PONTOS %d" % [
+		player.health, player.weapon_name, player.ammo, player.max_ammo, player.reserve_ammo, player.flashbangs, _mission_score(rescued, injured, restrained, neutralized)
 	]
 	objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS PROTEGIDOS %d / %d  |  FERIDOS %d" % [
 		remaining, rescued, civilians.size(), injured
@@ -363,6 +363,8 @@ func _build_hud() -> void:
 	_add_action_button(layer, "E", "interact", Vector2(-250, -92), true)
 	_add_action_button(layer, "||", "pause", Vector2(-312, -92), true)
 	_add_action_button(layer, "AIM", "aim", Vector2(-124, -166), true)
+	_add_action_button(layer, "SWAP", "weapon_next", Vector2(-188, -166), true)
+	_add_action_button(layer, "FLASH", "flashbang", Vector2(-250, -166), true)
 	restart_button = Button.new()
 	restart_button.text = "NOVA MISSÃO"
 	restart_button.visible = false
