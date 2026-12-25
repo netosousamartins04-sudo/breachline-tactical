@@ -58,8 +58,6 @@ jobs:
       - name: Import project and export APK
         run: |
           GODOT=/tmp/godot/Godot_v4.4.1-stable_linux.x86_64
-          cat "$HOME/.config/godot/editor_settings-4.4.tres"
-          grep '^keystore/debug' export_presets.cfg
           "$GODOT" --headless --editor --path . --quit
           mkdir -p build
           "$GODOT" --headless --verbose --path . --export-debug Android build/Breachline.apk
