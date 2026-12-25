@@ -13,6 +13,8 @@ func _run() -> void:
 
 	assert(mission.opponents.size() == 8)
 	assert(mission.civilians.size() == 3)
+	assert(not mission.evidence.secured)
+	assert(mission.ambience_player.stream != null)
 	var route: Array[Vector3] = mission.find_path(Vector3(0, 1, 15), Vector3(0, 1, -14))
 	assert(route.size() > 2)
 	for waypoint in route:
@@ -49,7 +51,7 @@ func _run() -> void:
 	player.take_damage(10)
 	assert(player.health == 90)
 	assert(player.damage_flash > 0)
-	assert(mission._mission_score(1, 0, 1, 0) > mission._mission_score(0, 1, 0, 1))
+	assert(mission._mission_score(1, 0, 1, 0, true) > mission._mission_score(0, 1, 0, 1, false))
 	mission._toggle_pause()
 	assert(mission.paused)
 	mission._toggle_pause()
@@ -60,8 +62,15 @@ func _run() -> void:
 			other.is_disabled = true
 	for person in mission.civilians:
 		person.rescue()
+	mission.evidence.secure()
 	mission._process(0.016)
 	assert(mission.finished)
 	assert(mission.restart_button.visible)
 
+	mission.ambience_player.stop()
+	player.sfx_player.stop()
+	player.footstep_player.stop()
+	mission.queue_free()
+	await process_frame
+	await process_frame
 	quit(0)

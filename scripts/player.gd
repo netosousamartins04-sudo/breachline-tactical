@@ -9,6 +9,10 @@ const RIFLE_MAGAZINE := 30
 const PISTOL_MAGAZINE := 15
 const MAX_FLASHBANGS := 2
 const FlashDeviceScript = preload("res://scripts/flash_device.gd")
+const CARBINE_SOUND = preload("res://assets/audio/carbine.wav")
+const PISTOL_SOUND = preload("res://assets/audio/pistol.wav")
+const RELOAD_SOUND = preload("res://assets/audio/reload.wav")
+const FOOTSTEP_SOUND = preload("res://assets/audio/footstep.wav")
 
 var health := MAX_HEALTH
 var rifle_ammo := RIFLE_MAGAZINE
@@ -34,6 +38,9 @@ var hits := 0
 var inappropriate_hits := 0
 var rifle_model: Node3D
 var pistol_model: Node3D
+var sfx_player: AudioStreamPlayer
+var footstep_player: AudioStreamPlayer
+var footstep_timer := 0.0
 
 var ammo: int:
 	get:
@@ -74,6 +81,12 @@ func _ready() -> void:
 	camera.position = Vector3(0, 0.62, 0)
 	camera.current = true
 	add_child(camera)
+	sfx_player = AudioStreamPlayer.new()
+	add_child(sfx_player)
+	footstep_player = AudioStreamPlayer.new()
+	footstep_player.stream = FOOTSTEP_SOUND
+	footstep_player.volume_db = -10
+	add_child(footstep_player)
 	rifle_model = _build_weapon_model(true)
 	pistol_model = _build_weapon_model(false)
 	rifle_model.visible = true
@@ -134,6 +147,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0
 	move_and_slide()
+	_update_footsteps(delta, direction.length_squared() > 0.01)
 
 	if Input.is_action_just_pressed("weapon_rifle"):
 		_switch_weapon(0)
@@ -196,6 +210,16 @@ func _switch_weapon(index: int) -> void:
 	is_aiming = false
 
 
+func _update_footsteps(delta: float, is_moving: bool) -> void:
+	if not is_moving or not is_on_floor():
+		footstep_timer = 0
+		return
+	footstep_timer -= delta
+	if footstep_timer <= 0:
+		footstep_player.play()
+		footstep_timer = 0.38 if Input.is_action_pressed("sprint") else (0.72 if is_crouching else 0.56)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		if event.position.x > get_viewport().get_visible_rect().size.x * 0.4:
@@ -221,6 +245,8 @@ func _fire() -> void:
 		return
 	ammo -= 1
 	rounds_fired += 1
+	sfx_player.stream = CARBINE_SOUND if weapon_index == 0 else PISTOL_SOUND
+	sfx_player.play()
 	recoil = -0.007 if is_aiming else (-0.018 if weapon_index == 0 else -0.03)
 	muzzle_flash.light_energy = 8
 	get_tree().create_timer(0.035).timeout.connect(func(): muzzle_flash.light_energy = 0)
@@ -253,6 +279,8 @@ func _interact() -> void:
 		return
 	if target.is_in_group("civilians") and target.has_method("rescue"):
 		target.rescue()
+	elif target.is_in_group("evidence") and target.has_method("secure"):
+		target.secure()
 	elif target.is_in_group("opponents") and target.has_method("restrain"):
 		if target.restrain():
 			return
@@ -291,6 +319,8 @@ func _reload() -> void:
 	if ammo >= max_ammo or reserve_ammo <= 0:
 		return
 	reload_timer = 1.8
+	sfx_player.stream = RELOAD_SOUND
+	sfx_player.play()
 	get_tree().create_timer(1.8).timeout.connect(_finish_reload)
 
 

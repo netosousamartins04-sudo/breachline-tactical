@@ -3,10 +3,13 @@ extends Node3D
 const PlayerScript = preload("res://scripts/player.gd")
 const OpponentScript = preload("res://scripts/opponent.gd")
 const CivilianScript = preload("res://scripts/civilian.gd")
+const EvidenceScript = preload("res://scripts/evidence.gd")
+const AMBIENCE_STREAM = preload("res://assets/audio/facility_ambience.wav")
 
 var player: CharacterBody3D
 var opponents: Array[CharacterBody3D] = []
 var civilians: Array[CharacterBody3D] = []
+var evidence: StaticBody3D
 var status_label: Label
 var objective_label: Label
 var instruction_label: Label
@@ -16,6 +19,7 @@ var pause_label: Label
 var paused := false
 var finished := false
 var navigation_grid := AStarGrid2D.new()
+var ambience_player: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -26,6 +30,7 @@ func _ready() -> void:
 	_spawn_player()
 	_spawn_opponents()
 	_spawn_civilians()
+	_spawn_evidence()
 	_build_hud()
 
 
@@ -60,21 +65,22 @@ func _process(_delta: float) -> void:
 			rescued += 1
 		elif is_instance_valid(civilian) and civilian.injured:
 			injured += 1
-	if remaining == 0 and rescued + injured == civilians.size():
+	var evidence_secured: bool = bool(evidence.get("secured"))
+	if remaining == 0 and rescued + injured == civilians.size() and evidence_secured:
 		finished = true
 	if finished:
-		_show_results(rescued, injured, restrained, neutralized)
+		_show_results(rescued, injured, restrained, neutralized, evidence_secured)
 		return
 	status_label.text = "VITALIDADE %d  |  %s %d/%d  |  RESERVA %d  |  FLASH %d  |  PONTOS %d" % [
-		player.health, player.weapon_name, player.ammo, player.max_ammo, player.reserve_ammo, player.flashbangs, _mission_score(rescued, injured, restrained, neutralized)
+		player.health, player.weapon_name, player.ammo, player.max_ammo, player.reserve_ammo, player.flashbangs, _mission_score(rescued, injured, restrained, neutralized, evidence_secured)
 	]
-	objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS PROTEGIDOS %d / %d  |  FERIDOS %d" % [
-		remaining, rescued, civilians.size(), injured
+	objective_label.text = "OBJETIVOS  |  AMEAÇAS %d  |  CIVIS %d/%d  |  EVIDÊNCIA %s  |  FERIDOS %d" % [
+		remaining, rescued, civilians.size(), "SIM" if evidence_secured else "NÃO", injured
 	]
 
 
-func _mission_score(rescued: int, injured: int, restrained: int, neutralized: int) -> int:
-	var score := 1000 + rescued * 250 + restrained * 250
+func _mission_score(rescued: int, injured: int, restrained: int, neutralized: int, evidence_secured: bool) -> int:
+	var score := 1000 + rescued * 250 + restrained * 250 + (250 if evidence_secured else 0)
 	score -= injured * 1000
 	score -= neutralized * 50
 	score -= player.rounds_fired * 3
@@ -83,11 +89,11 @@ func _mission_score(rescued: int, injured: int, restrained: int, neutralized: in
 	return maxi(0, score)
 
 
-func _show_results(rescued: int, injured: int, restrained: int, neutralized: int) -> void:
+func _show_results(rescued: int, injured: int, restrained: int, neutralized: int, evidence_secured: bool) -> void:
 	player.set_physics_process(false)
 	if not OS.has_feature("mobile"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var score := _mission_score(rescued, injured, restrained, neutralized)
+	var score := _mission_score(rescued, injured, restrained, neutralized, evidence_secured)
 	var accuracy := 0
 	if player.rounds_fired > 0:
 		accuracy = roundi(float(player.hits) / float(player.rounds_fired) * 100.0)
@@ -99,8 +105,8 @@ func _show_results(rescued: int, injured: int, restrained: int, neutralized: int
 	elif score >= 1100:
 		grade = "B"
 	status_label.text = "MISSÃO CONCLUÍDA" if player.health > 0 and injured == 0 else "MISSÃO ENCERRADA"
-	objective_label.text = "NOTA %s  |  PONTOS %d  |  PRECISÃO %d%%  |  ALGEMADOS %d  |  CIVIS PROTEGIDOS %d/%d  |  FERIDOS %d" % [
-		grade, score, accuracy, restrained, rescued, civilians.size(), injured
+	objective_label.text = "NOTA %s  |  PONTOS %d  |  PRECISÃO %d%%  |  ALGEMADOS %d  |  CIVIS %d/%d  |  EVIDÊNCIA %s  |  FERIDOS %d" % [
+		grade, score, accuracy, restrained, rescued, civilians.size(), "SIM" if evidence_secured else "NÃO", injured
 	]
 	instruction_label.text = "E: interagir / algemar  ·  Q: ordenar rendição  ·  Use a força com critério"
 	restart_button.visible = true
@@ -121,6 +127,13 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	sun.light_energy = 1.1
 	add_child(sun)
+
+	ambience_player = AudioStreamPlayer.new()
+	ambience_player.stream = AMBIENCE_STREAM.duplicate()
+	(ambience_player.stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	ambience_player.volume_db = -24
+	add_child(ambience_player)
+	ambience_player.play()
 
 
 func _build_map() -> void:
@@ -299,6 +312,13 @@ func _spawn_civilians() -> void:
 		civilians.append(civilian)
 
 
+func _spawn_evidence() -> void:
+	evidence = StaticBody3D.new()
+	evidence.set_script(EvidenceScript)
+	evidence.position = Vector3(21, 0.75, -13)
+	add_child(evidence)
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -324,7 +344,7 @@ func _build_hud() -> void:
 	instruction_label.size = Vector2(1050, 32)
 	instruction_label.add_theme_font_size_override("font_size", 13)
 	instruction_label.add_theme_color_override("font_color", Color(0.65, 0.73, 0.69))
-	instruction_label.text = "MIRE E PRESSIONE Q PARA ORDENAR RENDIÇÃO  ·  APROXIME-SE E PRESSIONE E PARA ALGEMAR / PROTEGER"
+	instruction_label.text = "Q: ORDENAR RENDIÇÃO  ·  E: ALGEMAR / PROTEGER / COLETAR EVIDÊNCIA"
 	layer.add_child(instruction_label)
 
 	pause_label = Label.new()

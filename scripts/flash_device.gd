@@ -3,6 +3,7 @@ extends RigidBody3D
 const DETONATION_DELAY := 1.1
 const EFFECT_RADIUS := 8.0
 const STUN_DURATION := 4.0
+const FLASH_SOUND = preload("res://assets/audio/flashbang.wav")
 
 var fuse := DETONATION_DELAY
 var detonated := false
@@ -53,7 +54,13 @@ func _detonate() -> void:
 	flash.light_energy = 10
 	flash.omni_range = EFFECT_RADIUS * 1.5
 	get_tree().current_scene.add_child(flash)
+	var sound := AudioStreamPlayer.new()
+	sound.stream = FLASH_SOUND
+	sound.volume_db = -8
+	get_tree().current_scene.add_child(sound)
+	sound.play()
 	var tween := flash.create_tween()
 	tween.tween_property(flash, "light_energy", 0.0, 0.45)
 	tween.tween_callback(flash.queue_free)
+	get_tree().create_timer(1.0).timeout.connect(sound.queue_free)
 	queue_free()
