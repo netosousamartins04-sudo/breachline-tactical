@@ -18,12 +18,21 @@ var restart_button: Button
 var pause_label: Label
 var paused := false
 var finished := false
+var mission_success := false
+var mission_index := 0
 var navigation_grid := AStarGrid2D.new()
 var ambience_player: AudioStreamPlayer
+var campaign_config := ConfigFile.new()
+const MISSION_NAMES := ["CENTRAL DE COMUNICAÇÕES", "DEPÓSITO FERROVIÁRIO", "RESIDENCIAL NOVA ESPERANÇA"]
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var load_error := campaign_config.load("user://campaign.cfg")
+	if load_error != OK and load_error != ERR_FILE_NOT_FOUND:
+		push_error("Não foi possível carregar o progresso da campanha: %s" % error_string(load_error))
+	var saved_mission := int(campaign_config.get_value("campaign", "selected", 0))
+	mission_index = posmod(int(get_tree().get_meta("campaign_mission", saved_mission)), MISSION_NAMES.size())
 	_build_environment()
 	_build_navigation()
 	_build_map()
@@ -104,11 +113,23 @@ func _show_results(rescued: int, injured: int, restrained: int, neutralized: int
 		grade = "A"
 	elif score >= 1100:
 		grade = "B"
-	status_label.text = "MISSÃO CONCLUÍDA" if player.health > 0 and injured == 0 else "MISSÃO ENCERRADA"
-	objective_label.text = "NOTA %s  |  PONTOS %d  |  PRECISÃO %d%%  |  ALGEMADOS %d  |  CIVIS %d/%d  |  EVIDÊNCIA %s  |  FERIDOS %d" % [
-		grade, score, accuracy, restrained, rescued, civilians.size(), "SIM" if evidence_secured else "NÃO", injured
+	var record_key := str(mission_index)
+	var best_score := int(campaign_config.get_value("records", record_key, 0))
+	if score > best_score:
+		best_score = score
+		campaign_config.set_value("records", record_key, best_score)
+		_save_campaign()
+	mission_success = player.health > 0 and injured == 0
+	status_label.text = "OPERAÇÃO CONCLUÍDA" if mission_success else "OPERAÇÃO ENCERRADA"
+	objective_label.text = "NOTA %s  |  PONTOS %d  |  RECORDE %d  |  PRECISÃO %d%%  |  ALGEMADOS %d  |  CIVIS %d/%d  |  EVIDÊNCIA %s  |  FERIDOS %d" % [
+		grade, score, best_score, accuracy, restrained, rescued, civilians.size(), "SIM" if evidence_secured else "NÃO", injured
 	]
-	instruction_label.text = "E: interagir / algemar  ·  Q: ordenar rendição  ·  Use a força com critério"
+	instruction_label.text = "OPERAÇÃO: %s  ·  %s" % [
+		MISSION_NAMES[mission_index],
+		"Próxima operação disponível" if mission_success else "Tente novamente"
+	]
+	restart_button.text = "PRÓXIMA OPERAÇÃO" if mission_success and mission_index < MISSION_NAMES.size() - 1 \
+		else ("REINICIAR CAMPANHA" if mission_success else "TENTAR NOVAMENTE")
 	restart_button.visible = true
 
 
@@ -137,6 +158,16 @@ func _build_environment() -> void:
 
 
 func _build_map() -> void:
+	match mission_index:
+		1:
+			_build_warehouse_map()
+		2:
+			_build_residential_map()
+		_:
+			_build_communications_map()
+
+
+func _build_communications_map() -> void:
 	_add_box("Facility floor", Vector3(0, -0.25, 0), Vector3(48, 0.5, 36), Color(0.16, 0.19, 0.18))
 	var wall := Color(0.31, 0.36, 0.37)
 	for z in [-18.0, 18.0]:
@@ -178,6 +209,71 @@ func _build_map() -> void:
 	_add_lamp(Vector3(-20, 2.8, 14), Color(0.88, 0.82, 0.58))
 	_add_lamp(Vector3(0, 2.8, 10), Color(0.88, 0.82, 0.58))
 	_add_lamp(Vector3(20, 2.8, -12), Color(0.88, 0.82, 0.58))
+
+
+func _build_warehouse_map() -> void:
+	_add_box("Facility floor", Vector3(0, -0.25, 0), Vector3(48, 0.5, 36), Color(0.19, 0.2, 0.18))
+	var wall := Color(0.25, 0.31, 0.3)
+	var container := Color(0.28, 0.38, 0.35)
+	for z in [-18.0, 18.0]:
+		_add_box("Outer wall", Vector3(0, 1.5, z), Vector3(48, 3, 0.5), wall)
+	for x in [-24.0, 24.0]:
+		_add_box("Outer wall", Vector3(x, 1.5, 0), Vector3(0.5, 3, 36), wall)
+
+	_add_room_sign("DEPÓSITO FERROVIÁRIO", Vector3(-7, 2.9, 16), 0)
+	_add_room_sign("PLATAFORMA DE CARGA", Vector3(10, 2.9, -16), 0)
+	for placement in [
+		[Vector3(-16, 1.5, -10), Vector3(4, 3, 11)],
+		[Vector3(-16, 1.5, 8), Vector3(4, 3, 12)],
+		[Vector3(-7, 1.5, -14), Vector3(4, 3, 8)],
+		[Vector3(-7, 1.5, 0), Vector3(4, 3, 11)],
+		[Vector3(-7, 1.5, 14), Vector3(4, 3, 7)],
+		[Vector3(3, 1.5, -10), Vector3(4, 3, 12)],
+		[Vector3(3, 1.5, 8), Vector3(4, 3, 11)],
+		[Vector3(14, 1.5, -14), Vector3(4, 3, 7)],
+		[Vector3(14, 1.5, -1), Vector3(4, 3, 10)],
+		[Vector3(14, 1.5, 14), Vector3(4, 3, 7)],
+	]:
+		_add_box("Shipping container", placement[0], placement[1], container)
+	_add_box("Loading dock", Vector3(0, 0.6, 16), Vector3(8, 1.2, 2), Color(0.42, 0.39, 0.29))
+	_add_lamp(Vector3(-19, 2.8, -15), Color(0.78, 0.88, 0.72))
+	_add_lamp(Vector3(0, 2.8, 0), Color(0.88, 0.72, 0.45))
+	_add_lamp(Vector3(19, 2.8, 15), Color(0.78, 0.88, 0.72))
+
+
+func _build_residential_map() -> void:
+	_add_box("Facility floor", Vector3(0, -0.25, 0), Vector3(48, 0.5, 36), Color(0.21, 0.19, 0.18))
+	var wall := Color(0.43, 0.4, 0.35)
+	var furniture := Color(0.36, 0.29, 0.23)
+	for z in [-18.0, 18.0]:
+		_add_box("Outer wall", Vector3(0, 1.5, z), Vector3(48, 3, 0.5), wall)
+	for x in [-24.0, 24.0]:
+		_add_box("Outer wall", Vector3(x, 1.5, 0), Vector3(0.5, 3, 36), wall)
+
+	_add_room_sign("RESIDENCIAL NOVA ESPERANÇA", Vector3(-8, 2.9, 16), 0)
+	_add_room_sign("ESCADA B", Vector3(16, 2.9, -15), 0)
+	for placement in [
+		[Vector3(-14, 1.5, -8), Vector3(0.5, 3, 17)],
+		[Vector3(-14, 1.5, 13), Vector3(0.5, 3, 7)],
+		[Vector3(0, 1.5, -12), Vector3(0.5, 3, 12)],
+		[Vector3(0, 1.5, 5), Vector3(0.5, 3, 15)],
+		[Vector3(14, 1.5, -7), Vector3(0.5, 3, 13)],
+		[Vector3(14, 1.5, 8), Vector3(0.5, 3, 10)],
+		[Vector3(-8, 1.5, -6), Vector3(8, 3, 0.5)],
+		[Vector3(8, 1.5, -6), Vector3(8, 3, 0.5)],
+		[Vector3(-8, 1.5, 8), Vector3(8, 3, 0.5)],
+		[Vector3(8, 1.5, 8), Vector3(8, 3, 0.5)],
+	]:
+		_add_box("Apartment partition", placement[0], placement[1], wall)
+	for position in [
+		Vector3(-19, 0.55, 12), Vector3(-4, 0.55, 12),
+		Vector3(9, 0.55, 13), Vector3(19, 0.55, 3),
+		Vector3(-19, 0.55, -12), Vector3(5, 0.55, -14),
+	]:
+		_add_box("Residential furniture", position, Vector3(2.5, 1.1, 1.2), furniture)
+	_add_lamp(Vector3(-19, 2.8, 14), Color(0.92, 0.72, 0.52))
+	_add_lamp(Vector3(0, 2.8, 0), Color(0.82, 0.86, 0.69))
+	_add_lamp(Vector3(19, 2.8, -14), Color(0.92, 0.72, 0.52))
 
 
 func _build_navigation() -> void:
@@ -281,18 +377,33 @@ func _spawn_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PlayerScript)
-	player.position = Vector3(0, 1, 15)
+	player.position = Vector3(-2, 1, 13) if mission_index == 1 else Vector3(0, 1, 15)
 	add_child(player)
 	player.add_to_group("player")
 
 
 func _spawn_opponents() -> void:
-	for spawn_position in [
+	var spawn_positions: Array[Vector3] = [
 		Vector3(-18, 1, 13), Vector3(-8, 1, 10),
 		Vector3(8, 1, 4), Vector3(18, 1, -7),
 		Vector3(-17, 1, -12), Vector3(4, 1, -14),
 		Vector3(17, 1, 14), Vector3(-4, 1, -4),
-	]:
+	]
+	if mission_index == 1:
+		spawn_positions = [
+			Vector3(-20, 1, -14), Vector3(-10, 1, -12),
+			Vector3(9, 1, -13), Vector3(20, 1, -9),
+			Vector3(-20, 1, 11), Vector3(-10, 1, 12),
+			Vector3(9, 1, 14), Vector3(20, 1, 12),
+		]
+	elif mission_index == 2:
+		spawn_positions = [
+			Vector3(-20, 1, -14), Vector3(-8, 1, -14),
+			Vector3(8, 1, -14), Vector3(20, 1, -14),
+			Vector3(-20, 1, 3), Vector3(-8, 1, 2),
+			Vector3(8, 1, 3), Vector3(20, 1, 3),
+		]
+	for spawn_position in spawn_positions:
 		var opponent := CharacterBody3D.new()
 		opponent.set_script(OpponentScript)
 		opponent.position = spawn_position
@@ -301,10 +412,15 @@ func _spawn_opponents() -> void:
 
 
 func _spawn_civilians() -> void:
-	for spawn_position in [
+	var spawn_positions: Array[Vector3] = [
 		Vector3(-20, 1, 16), Vector3(20, 1, -12),
 		Vector3(-6, 1, 15),
-	]:
+	]
+	if mission_index == 1:
+		spawn_positions = [Vector3(-20, 1, 1), Vector3(8, 1, -2), Vector3(20, 1, 5)]
+	elif mission_index == 2:
+		spawn_positions = [Vector3(-20, 1, 16), Vector3(-8, 1, 15), Vector3(20, 1, -12)]
+	for spawn_position in spawn_positions:
 		var civilian := CharacterBody3D.new()
 		civilian.set_script(CivilianScript)
 		civilian.position = spawn_position
@@ -315,7 +431,12 @@ func _spawn_civilians() -> void:
 func _spawn_evidence() -> void:
 	evidence = StaticBody3D.new()
 	evidence.set_script(EvidenceScript)
-	evidence.position = Vector3(21, 0.75, -13)
+	if mission_index == 1:
+		evidence.position = Vector3(20, 0.75, 2)
+	elif mission_index == 2:
+		evidence.position = Vector3(20, 0.75, -13)
+	else:
+		evidence.position = Vector3(21, 0.75, -13)
 	add_child(evidence)
 
 
@@ -398,7 +519,7 @@ func _build_hud() -> void:
 	restart_button.offset_right = 90
 	restart_button.offset_top = 40
 	restart_button.offset_bottom = 96
-	restart_button.pressed.connect(func(): get_tree().reload_current_scene())
+	restart_button.pressed.connect(_start_campaign_action)
 	layer.add_child(restart_button)
 
 
@@ -436,3 +557,23 @@ func _toggle_pause() -> void:
 	pause_label.visible = paused
 	if not OS.has_feature("mobile"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
+
+
+func _start_campaign_action() -> void:
+	if mission_success:
+		var next_mission := (mission_index + 1) % MISSION_NAMES.size()
+		get_tree().set_meta("campaign_mission", next_mission)
+		campaign_config.set_value("campaign", "unlocked", maxi(
+			int(campaign_config.get_value("campaign", "unlocked", 0)),
+			mini(next_mission, MISSION_NAMES.size() - 1)
+		))
+		campaign_config.set_value("campaign", "selected", next_mission)
+		_save_campaign()
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _save_campaign() -> void:
+	var save_error := campaign_config.save("user://campaign.cfg")
+	if save_error != OK:
+		push_error("Não foi possível salvar o progresso da campanha: %s" % error_string(save_error))

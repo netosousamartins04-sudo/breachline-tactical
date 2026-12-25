@@ -65,7 +65,9 @@ func _run() -> void:
 	mission.evidence.secure()
 	mission._process(0.016)
 	assert(mission.finished)
+	assert(mission.mission_success)
 	assert(mission.restart_button.visible)
+	assert(int(mission.campaign_config.get_value("records", "0", 0)) > 0)
 
 	mission.ambience_player.stop()
 	player.sfx_player.stop()
@@ -73,4 +75,23 @@ func _run() -> void:
 	mission.queue_free()
 	await process_frame
 	await process_frame
+
+	for stage in [1, 2]:
+		set_meta("campaign_mission", stage)
+		mission = load("res://main.tscn").instantiate()
+		root.add_child(mission)
+		current_scene = mission
+		await process_frame
+		assert(mission.mission_index == stage)
+		assert(mission.opponents.size() == 8)
+		var operation_route: Array[Vector3] = mission.find_path(
+			mission.player.global_position, mission.evidence.global_position
+		)
+		assert(operation_route.size() > 1)
+		mission.ambience_player.stop()
+		mission.queue_free()
+		await process_frame
+		await process_frame
+
+	await create_timer(1.2).timeout
 	quit(0)
